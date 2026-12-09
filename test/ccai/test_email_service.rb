@@ -205,4 +205,105 @@ class TestEmailService < Minitest::Test
 
     assert_equal '1', response['id']
   end
+
+  def test_send_to_contact
+    saved = {
+      messageId: 98231, campaignId: 4410, contactId: 'c7f1', email: 'jane@example.com',
+      subject: 'Your appointment on Friday', senderEmail: 'support@acme.com', senderName: 'Acme Support',
+      replyEmail: 'help@acme.com', status: 'PENDING'
+    }
+    stub = stub_request(:post, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/c7f1/send')
+      .with(
+        body: { subject: 'Your appointment on Friday', message: '<p>Hi ${firstName}</p>' }.to_json,
+        headers: {
+          'Authorization' => 'Bearer test_api_key',
+          'Content-Type' => 'application/json',
+          'AccountId' => 'test_client_id',
+          'ClientId' => 'test_client_id'
+        }
+      )
+      .to_return(status: 201, body: saved.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    response = @email_service.send_to_contact('c7f1', 'Your appointment on Friday', '<p>Hi ${firstName}</p>')
+
+    assert_requested stub, times: 1
+    assert_equal 98231, response['messageId']
+    assert_equal 'PENDING', response['status']
+    assert_equal 'support@acme.com', response['senderEmail']
+  end
+
+  def test_send_to_contact_sends_the_sender_name_and_reply_to_when_given
+    stub = stub_request(:post, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/c7f1/send')
+      .with(body: {
+        subject: 'Subject', message: '<p>Hi</p>', senderEmail: 'support@acme.com',
+        senderName: 'Acme Support', replyEmail: 'help@acme.com'
+      }.to_json)
+      .to_return(status: 201, body: { messageId: 1, status: 'PENDING' }.to_json)
+
+    @email_service.send_to_contact('c7f1', 'Subject', '<p>Hi</p>', 'support@acme.com', 'Acme Support', 'help@acme.com')
+
+    assert_requested stub
+  end
+
+  def test_send_to_contact_encodes_the_contact_id
+    stub = stub_request(:post, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/a%20b%2Fc/send')
+      .to_return(status: 201, body: { messageId: 1 }.to_json)
+
+    @email_service.send_to_contact('a b/c', 'Subject', '<p>Hi</p>')
+
+    assert_requested stub
+  end
+
+  def test_send_to_contact_needs_a_contact_a_subject_and_a_message
+    assert_equal 'Contact ID is required', assert_raises(ArgumentError) { @email_service.send_to_contact('', 'S', '<p>Hi</p>') }.message
+    assert_equal 'Subject is required', assert_raises(ArgumentError) { @email_service.send_to_contact('c7f1', '', '<p>Hi</p>') }.message
+    assert_equal 'Message content is required', assert_raises(ArgumentError) { @email_service.send_to_contact('c7f1', 'S', '') }.message
+
+    assert_not_requested :post, /contacts/
+  end
+
+  def test_send_to_contact_raises_what_the_api_refuses_with
+    stub_request(:post, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/c7f1/send')
+      .to_return(status: 400, body: { message: 'This contact unsubscribed from emails.' }.to_json)
+
+    error = assert_raises(CCAI::Error) { @email_service.send_to_contact('c7f1', 'Subject', '<p>Hi</p>') }
+
+    assert_match(/API Error: 400/, error.message)
+    assert_match(/This contact unsubscribed from emails\./, error.message)
+  end
+
+  def test_get_senders
+    senders = [
+      { senderEmail: 'support@acme.com', senderName: 'Acme Support', replyEmail: 'help@acme.com', default: true },
+      { senderEmail: 'sales@acme.com', senderName: nil, replyEmail: 'sales@acme.com', default: false }
+    ]
+    stub = stub_request(:get, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/senders')
+      .with(headers: { 'Authorization' => 'Bearer test_api_key', 'AccountId' => 'test_client_id', 'ClientId' => 'test_client_id' })
+      .to_return(status: 200, body: senders.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    result = @email_service.get_senders
+
+    assert_requested stub, times: 1
+    assert_equal %w[support@acme.com sales@acme.com], result.map { |sender| sender['senderEmail'] }
+    assert_equal true, result.first['default']
+    assert_equal false, result.last['default']
+    assert_nil result.last['senderName']
+  end
+
+  def test_get_senders_of_a_client_without_an_email_provider_is_empty
+    stub_request(:get, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/senders')
+      .to_return(status: 200, body: '[]')
+
+    assert_equal [], @email_service.get_senders
+  end
+
+  def test_get_senders_raises_what_the_api_refuses_with
+    stub_request(:get, 'https://email-campaigns.cloudcontactai.com/api/v1/contacts/senders')
+      .to_return(status: 401, body: '{}')
+
+    error = assert_raises(CCAI::Error) { @email_service.get_senders }
+
+    assert_match(/API Error: 401/, error.message)
+  end
+
 end
