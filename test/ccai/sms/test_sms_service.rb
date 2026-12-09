@@ -244,4 +244,63 @@ class TestSMSService < Minitest::Test
     assert_equal 'msg-tpl-2', response.id
   end
 
+  def test_send_to_contact
+    stub_request(:post, "#{@client.base_url}/v2/messages/contact/c7f1/send")
+      .with(
+        body: { message: 'Hi Jane' }.to_json,
+        headers: { 'Authorization' => "Bearer #{@api_key}", 'Content-Type' => 'application/json' }
+      )
+      .to_return(
+        status: 200,
+        body: { id: 98231, status: 'PENDING', message: 'Hi Jane', segments: 1 }.to_json,
+        headers: { 'Content-Type' => 'application/json' }
+      )
+
+    response = @client.sms.send_to_contact('c7f1', 'Hi Jane')
+
+    assert_equal 98231, response.id
+    assert_equal 'PENDING', response.status
+    assert_equal 'Hi Jane', response.message
+    assert_equal 1, response[:segments]
+    assert_requested :post, "#{@client.base_url}/v2/messages/contact/c7f1/send", times: 1
+  end
+
+  def test_send_to_contact_with_picture_sends_an_mms
+    stub = stub_request(:post, "#{@client.base_url}/v2/messages/contact/c7f1/send")
+      .with(body: { message: 'Look', pictureFileKey: 'clients/1/cat.png' }.to_json)
+      .to_return(status: 200, body: { id: 1, status: 'PENDING' }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    @client.sms.send_to_contact('c7f1', 'Look', 'clients/1/cat.png')
+
+    assert_requested stub
+  end
+
+  def test_send_to_contact_encodes_the_contact_id
+    stub = stub_request(:post, "#{@client.base_url}/v2/messages/contact/a%20b%2Fc/send")
+      .to_return(status: 200, body: { id: 1 }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    @client.sms.send_to_contact('a b/c', 'Hi')
+
+    assert_requested stub
+  end
+
+  def test_send_to_contact_needs_a_contact_and_a_message
+    error = assert_raises(ArgumentError) { @client.sms.send_to_contact('', 'Hi') }
+    assert_equal 'Contact ID is required', error.message
+    error = assert_raises(ArgumentError) { @client.sms.send_to_contact('c7f1', '') }
+    assert_equal 'Message is required', error.message
+
+    assert_not_requested :post, /v2\/messages\/contact/
+  end
+
+  def test_send_to_contact_raises_what_the_api_refuses_with
+    stub_request(:post, "#{@client.base_url}/v2/messages/contact/missing/send")
+      .to_return(status: 404, body: { message: 'Contact not found.' }.to_json)
+
+    error = assert_raises(CCAI::Error) { @client.sms.send_to_contact('missing', 'Hi') }
+
+    assert_match(/API Error: 404/, error.message)
+    assert_match(/Contact not found\./, error.message)
+  end
+
 end
