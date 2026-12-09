@@ -3,6 +3,7 @@
 # Copyright (c) 2025 CloudContactAI LLC
 # Licensed under the MIT License. See LICENSE in the project root for license information.
 
+require 'erb'
 require 'faraday'
 require 'json'
 
@@ -46,6 +47,46 @@ module CCAI
         }
 
         send_campaign(campaign, options)
+      end
+
+      # Send one email to one existing contact, without creating a campaign.
+      #
+      # The subject and the message can include personalization tags such as ${firstName}. The message is HTML
+      # and can't include an unsubscribe link. The sender, when given, must be one of the client's senders (see
+      # {#get_senders}); without it the client's default sender is used. The sender name and the reply-to are the
+      # sender's own unless given, for this email only.
+      #
+      # @param contact_id [String] The id of an existing contact
+      # @param subject [String] Email subject
+      # @param message [String] The HTML message content
+      # @param sender_email [String, nil] Optional sender's email address
+      # @param sender_name [String, nil] Optional sender's display name
+      # @param reply_email [String, nil] Optional reply-to email address
+      # @return [Hash] The email that was saved, queued as PENDING: messageId, campaignId, contactId, email,
+      #   subject, senderEmail, senderName, replyEmail and status
+      # @raise [ArgumentError] If the contact id, the subject or the message is empty
+      # @raise [CCAI::Error] With "API Error: <status> - <body>" when the API refuses the request: 404 (unknown
+      #   contact), 400 (no email address, unsubscribed, bounced, marked as spam, no email provider, unknown
+      #   sender, unsubscribe link), 403 (untrusted account) or 423 (account locked from sending today)
+      def send_to_contact(contact_id, subject, message, sender_email = nil, sender_name = nil, reply_email = nil)
+        raise ArgumentError, 'Contact ID is required' if contact_id.nil? || contact_id.empty?
+        raise ArgumentError, 'Subject is required' if subject.nil? || subject.empty?
+        raise ArgumentError, 'Message content is required' if message.nil? || message.empty?
+
+        payload = { subject: subject, message: message }
+        payload[:senderEmail] = sender_email if sender_email && !sender_email.empty?
+        payload[:senderName] = sender_name if sender_name && !sender_name.empty?
+        payload[:replyEmail] = reply_email if reply_email && !reply_email.empty?
+
+        custom_request('post', "/contacts/#{ERB::Util.url_encode(contact_id)}/send", payload)
+      end
+
+      # The senders the client can send single emails from, the default one first
+      #
+      # @return [Array<Hash>] Each sender: senderEmail, senderName, replyEmail and default; empty when the client
+      #   has no email provider
+      def get_senders
+        custom_request('get', '/contacts/senders')
       end
 
       # Send a single email to one recipient

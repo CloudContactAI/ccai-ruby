@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# Ruby SDK integration tests -- 54 tests
+# Ruby SDK integration tests -- 58 tests
 # Covers: SMS (1-6), MMS (7-17), Email (18-22), Webhook (23-29), Contact (30-31),
 #         Brands (32-36), Campaigns (37-42), ContactValidator (43-46), Negative cases (47-52),
-#         SMS Templates (53-54)
+#         SMS Templates (53-54), Contact sends (55-58)
 #
 # Test results use three states:
 #   PASS -- the test ran and all assertions held
@@ -749,6 +749,38 @@ begin
   run_test('54 SMS.send_single_with_template') do
     resp = client.sms.send_single_with_template(fn1, ln1, phone1, template_id, 'Ruby Single Template Test')
     assert_send_response!(resp)
+  end
+
+  puts "\n--- Contact sends ---"
+  contact_id = ENV['CCAI_TEST_CONTACT_ID'].to_s
+
+  run_test('55 SMS.send_to_contact') do
+    raise SkipTest, 'CCAI_TEST_CONTACT_ID not set' if contact_id.empty?
+
+    resp = client.sms.send_to_contact(contact_id, 'Hello contact from Ruby SDK!')
+    assert_send_response!(resp)
+  end
+
+  run_test('56 SMS.send_to_contact (MMS)') do
+    raise SkipTest, 'CCAI_TEST_CONTACT_ID not set' if contact_id.empty?
+    raise SkipTest, 'dependency tests 07/08 failed' if signed_url_resp.nil? || !upload_ok
+
+    resp = client.sms.send_to_contact(contact_id, 'MMS to contact from Ruby SDK!', signed_url_resp.file_key)
+    assert_send_response!(resp)
+  end
+
+  run_test('57 Email.get_senders') do
+    senders = client.email.get_senders
+    raise 'senders is not an array' unless senders.is_a?(Array)
+    raise 'no senders returned' if senders.empty?
+    raise 'sender has no senderEmail' if senders.first['senderEmail'].to_s.empty?
+  end
+
+  run_test('58 Email.send_to_contact') do
+    raise SkipTest, 'CCAI_TEST_CONTACT_ID not set' if contact_id.empty?
+
+    resp = client.email.send_to_contact(contact_id, 'Ruby SDK contact email', '<p>Hello contact from Ruby SDK!</p>')
+    raise "response has no messageId: #{resp.inspect[0, 200]}" if resp['messageId'].to_s.empty?
   end
 ensure
   # ── Cleanup — always runs, even if the test body raised ─────────────────────

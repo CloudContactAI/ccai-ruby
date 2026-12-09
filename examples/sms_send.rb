@@ -51,3 +51,11 @@ begin
 rescue => e
   puts "Error sending bulk SMS: #{e.message}"
 end
+
+# Send a single SMS to an existing contact
+begin
+  sent = client.sms.send_to_contact(ENV['CCAI_TEST_CONTACT_ID'] || 'YOUR_CONTACT_ID', 'Hello from the SDK!')
+  puts "Message sent to contact with ID: #{sent.id}"
+rescue => e
+  puts "Error sending SMS to contact: #{e.message}"
+end

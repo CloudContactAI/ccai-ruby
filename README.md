@@ -63,6 +63,13 @@ campaign_response = client.sms.send(
 )
 
 puts "Campaign sent with ID: #{campaign_response.campaign_id}"
+
+# Send a single SMS to an existing contact (by contact ID)
+sent = client.sms.send_to_contact('contact-id-123', 'Hello from the SDK!')
+puts "Message sent with ID: #{sent.id}"
+
+# Send an MMS to an existing contact (picture previously uploaded, see MMS section)
+client.sms.send_to_contact('contact-id-123', 'Check this out!', 'clientId/campaign/photo.png')
 ```
 
 ### SMS — Template-Controlled Accounts
@@ -139,6 +146,23 @@ campaign = {
 
 response = client.email.send_campaign(campaign)
 puts "Campaign sent with ID: #{response['campaignId']}"
+
+# Send a single email to an existing contact (by contact ID).
+# sender_email, sender_name and reply_email are optional; the account defaults are used when omitted.
+sent = client.email.send_to_contact(
+  'contact-id-123',
+  'Welcome',
+  '<p>Hello, thanks for joining!</p>',
+  'noreply@yourcompany.com',
+  'Your Company',
+  'support@yourcompany.com'
+)
+puts "Email sent with message ID: #{sent['messageId']}"
+
+# List the senders available for the account
+client.email.get_senders.each do |s|
+  puts "#{s['senderName']} <#{s['senderEmail']}> default=#{s['default']}"
+end
 ```
 
 ### Contact

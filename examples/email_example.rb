@@ -147,7 +147,23 @@ def send_html_template_email(client)
   end
 end
 
+# Send a single email to an existing contact and list available senders
+def send_email_to_contact(client)
+  senders = client.email.get_senders
+  senders.each { |s| puts "Sender: #{s['senderName']} <#{s['senderEmail']}> default=#{s['default']}" }
+
+  response = client.email.send_to_contact(
+    ENV['CCAI_TEST_CONTACT_ID'] || 'YOUR_CONTACT_ID',
+    'Hello from the SDK',
+    '<p>This email was sent to a single contact.</p>'
+  )
+  puts "Email sent to contact: #{response['messageId']}"
+rescue => e
+  puts "Error sending email to contact: #{e.message}"
+end
+
 # Run the examples
 send_single_email(client)
 send_email_campaign(client)
 send_html_template_email(client)
+send_email_to_contact(client)

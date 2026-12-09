@@ -3,6 +3,7 @@
 # Copyright (c) 2025 CloudContactAI LLC
 # Licensed under the MIT License. See LICENSE in the project root for license information.
 
+require 'erb'
 require 'ccai/sms/models'
 
 module CCAI
@@ -91,6 +92,29 @@ module CCAI
         )
 
         send([account], message, title, sender_phone, options)
+      end
+
+      # Send one SMS (or MMS, with a picture file key) to one existing contact, without creating a campaign.
+      #
+      # The message goes out from the number the contact already texts with, so the conversation continues
+      # there. The contact id is the one the contact endpoints return (a contact's userClientId also works).
+      #
+      # @param contact_id [String] The id of an existing contact
+      # @param message [String] Message content (can include ${firstName} and ${lastName} variables)
+      # @param picture_file_key [String, nil] Optional file key of an uploaded image, to send an MMS
+      # @return [CCAI::SMS::Response] The message that was sent, queued as PENDING (not delivered yet)
+      # @raise [ArgumentError] If the contact id or the message is empty
+      # @raise [CCAI::Error] With "API Error: <status> - <body>" when the API refuses the request: 404 (unknown
+      #   contact), 400 (no phone number, do-not-text, untrusted account) or 426 (plan limit)
+      def send_to_contact(contact_id, message, picture_file_key = nil)
+        raise ArgumentError, 'Contact ID is required' if contact_id.nil? || contact_id.empty?
+        raise ArgumentError, 'Message is required' if message.nil? || message.empty?
+
+        payload = { message: message }
+        payload[:pictureFileKey] = picture_file_key if picture_file_key && !picture_file_key.empty?
+
+        response_data = @client.request(:post, "/v2/messages/contact/#{ERB::Util.url_encode(contact_id)}/send", payload)
+        Response.new(response_data)
       end
 
       # Send SMS using a pre-approved template (for template-controlled accounts).
